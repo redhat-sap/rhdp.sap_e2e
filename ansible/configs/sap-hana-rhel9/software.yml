@@ -271,7 +271,8 @@
     - name: Debug python version
       ansible.builtin.debug:
         var: ansible_python_version
-        
+      when: purpose == "development"
+
     - name: Download AAP # noqa: ignore-errors
       ansible.builtin.include_role:
         name: infra.aap_utilities.aap_setup_download
