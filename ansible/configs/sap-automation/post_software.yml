@@ -1,0 +1,98 @@
+---
+- name: Step 005 - Configure AAP Controller content
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  become: false
+  vars:
+    controller_hostname: "https://{{ aap_controller_hostname }}"
+    controller_username: admin
+    controller_password: "{{ aap_admin_password }}"
+    controller_validate_certs: true
+  tasks:
+    - name: Load controller configuration variables
+      ansible.builtin.include_vars:
+        dir: "{{ playbook_dir }}/templates/aap_content"
+
+    - name: Configure Execution Environments
+      ansible.builtin.include_role:
+        name: infra.controller_configuration.execution_environments
+
+    - name: Configure Credential Types
+      ansible.builtin.include_role:
+        name: infra.controller_configuration.credential_types
+
+    - name: Configure Credentials
+      ansible.builtin.include_role:
+        name: infra.controller_configuration.credentials
+
+    - name: Configure Projects
+      ansible.builtin.include_role:
+        name: infra.controller_configuration.projects
+
+    - name: Configure Inventories
+      ansible.builtin.include_role:
+        name: infra.controller_configuration.inventories
+
+    - name: Configure Hosts
+      ansible.builtin.include_role:
+        name: infra.controller_configuration.hosts
+
+    - name: Configure Groups
+      ansible.builtin.include_role:
+        name: infra.controller_configuration.groups
+
+    - name: Configure Job Templates
+      ansible.builtin.include_role:
+        name: infra.controller_configuration.job_templates
+
+    - name: Configure Workflow Job Templates
+      ansible.builtin.include_role:
+        name: infra.controller_configuration.workflow_job_templates
+
+    - name: Launch Download SAP Software job
+      ansible.builtin.include_role:
+        name: infra.controller_configuration.job_launch
+      vars:
+        controller_launch_jobs:
+          - name: "91 - Download SAP Software"
+
+- name: Step 005 - Print access information
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  become: false
+  tasks:
+    - name: Print Student Information
+      when: install_student_user | bool
+      block:
+        - name: Report user info
+          agnosticd_user_info:
+            msg: "{{ item }}"
+          loop:
+            - "You can access your bastion via SSH:"
+            - "ssh {{ student_name | d('cloud-user') }}@{{ openshift_cnv_ssh_address }} -p {{ hostvars[groups['bastions'][0]].bastion_ssh_port | d('22') }}"
+            - ""
+            - "You can access Ansible Automation Platform:"
+            - "https://{{ aap_controller_hostname }}"
+            - "Username: admin"
+            - "Password: {{ aap_admin_password }}"
+
+    - name: Set agnosticd user info data
+      agnosticd_user_info:
+        data:
+          aap_controller_url: "https://{{ aap_controller_hostname }}"
+          aap_controller_username: "admin"
+          aap_controller_password: "{{ aap_admin_password }}"
+
+- name: PostSoftware flight-check
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  become: false
+  tags:
+    - post_flight_check
+  tasks:
+    - name: Post-Software checks
+      ansible.builtin.debug:
+        msg: "Post-Software checks completed successfully"

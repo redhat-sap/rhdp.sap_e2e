@@ -1,0 +1,35 @@
+---
+- name: Step 000 - Pre Infrastructure
+  hosts: localhost
+  connection: local
+  gather_facts: true
+  become: false
+  tags:
+    - step001
+    - pre_infrastructure
+    - generate_env_keys
+
+  tasks:
+    - name: Print Ansible version, python version and OS of ansible deployment
+      ansible.builtin.debug:
+        msg:
+          - 'Ansible version: {{ ansible_version.full | d("not found") }}'
+          - 'Python version: {{ ansible_python.version.major }}.{{ ansible_python.version.minor }}'
+          - 'OS: {{ ansible_distribution }} {{ ansible_distribution_major_version }}'
+
+    - name: Generate SSH keypair
+      ansible.builtin.command: ssh-keygen -b 2048 -t rsa -f "{{ output_dir }}/{{ env_authorized_key }}" -q -N ""
+      args:
+        creates: "{{ output_dir }}/{{ env_authorized_key }}"
+      when: set_env_authorized_key | bool
+
+    - name: Output newly generated private key for logging in
+      ansible.builtin.debug:
+        msg: "{{ lookup('ansible.builtin.file', output_dir + '/' + env_authorized_key) }}"
+      when: set_env_authorized_key | bool
+
+    - name: Fix permission
+      ansible.builtin.file:
+        path: "{{ output_dir }}/{{ env_authorized_key }}"
+        mode: '0400'
+      when: set_env_authorized_key | bool

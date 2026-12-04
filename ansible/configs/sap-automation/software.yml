@@ -1,0 +1,225 @@
+---
+- name: Step 004 - Set up NFS server on bastion
+  hosts: bastions
+  become: true
+  gather_facts: true
+  tasks:
+    - name: Ensure NFS directory exists
+      ansible.builtin.file:
+        path: "/nfs"
+        state: directory
+        mode: "0755"
+
+    - name: Create filesystem on NFS disk
+      community.general.filesystem:
+        fstype: xfs
+        dev: "/dev/{{ sap_software_device }}"
+
+    - name: Mount NFS disk
+      ansible.posix.mount:
+        path: /nfs
+        src: "/dev/{{ sap_software_device }}"
+        fstype: xfs
+        state: mounted
+
+    - name: Ensure required packages are installed
+      ansible.builtin.dnf:
+        name: nfs-utils
+        state: installed
+
+    - name: Ensure export file contains the directory to be shared
+      ansible.builtin.lineinfile:
+        path: /etc/exports
+        state: present
+        regexp: "^/nfs"
+        line: "/nfs *(insecure,rw,no_root_squash,no_wdelay,sync)"
+
+    - name: Ensure nfs-server is restarted and running
+      ansible.builtin.service:
+        name: nfs-server
+        state: restarted
+        enabled: true
+
+    - name: Ensure /nfs directory is owned by '{{ remote_user }}'
+      ansible.builtin.file:
+        path: /nfs
+        state: directory
+        owner: "{{ remote_user }}"
+        mode: "755"
+
+- name: Step 004 - Ensure NFS share is mounted in HANA and S/4HANA Hosts
+  hosts: hanas:s4hanas
+  become: true
+  gather_facts: true
+  tasks:
+    - name: Ensure NFS client packages are installed
+      ansible.builtin.dnf:
+        name:
+          - rpcbind
+          - nfs-utils
+        state: present
+
+    - name: Ensure Software directory exists
+      ansible.builtin.file:
+        path: "/software"
+        state: directory
+        mode: "0755"
+
+    - name: Ensure NFS share is mounted
+      ansible.posix.mount:
+        path: "/software"
+        src: "{{ bastion_hostname }}:/nfs"
+        fstype: nfs4
+        opts: "rw,bg,hard,_netdev"
+        state: mounted
+
+- name: Step 004 - Registering Insights-client
+  hosts: hanas:s4hanas
+  become: true
+  gather_facts: true
+  tasks:
+    - name: Registering the client with Red Hat insight # noqa: no-changed-when ignore-errors
+      ansible.builtin.command: insights-client --register
+      ignore_errors: true
+
+    - name: Move newest.egg file to /tmp directory # noqa: no-changed-when ignore-errors
+      ansible.builtin.command: mv /var/lib/insights/newest.egg /tmp
+      ignore_errors: true
+
+    - name: Move newest.egg.asc file to /tmp directory # noqa: no-changed-when ignore-errors
+      ansible.builtin.command: mv /var/lib/insights/newest.egg.asc /tmp
+      ignore_errors: true
+
+- name: Step 004 - Deploy AAP Operator on OpenShift
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  become: false
+  tasks:
+    - name: Install AAP Operator via OLM
+      ansible.builtin.include_role:
+        name: install_operator
+      vars:
+        install_operator_action: install
+        install_operator_namespace: "{{ aap_operator_project }}"
+        install_operator_name: "{{ aap_operator_name }}"
+        install_operator_csv_nameprefix: "{{ aap_operator_csv_nameprefix }}"
+        install_operator_manage_namespaces:
+          - "{{ aap_operator_project }}"
+        install_operator_channel: "{{ aap_operator_channel }}"
+        install_operator_catalog: "{{ aap_operator_catalog }}"
+        install_operator_automatic_install_plan_approval: true
+        install_operator_starting_csv: ""
+        install_operator_catalogsource_setup: "{{ aap_operator_use_catalog_snapshot }}"
+        install_operator_catalogsource_name: "{{ aap_operator_catalogsource_name }}"
+        install_operator_catalogsource_namespace: "{{ aap_operator_project }}"
+        install_operator_catalogsource_image: "{{ aap_operator_catalog_snapshot_image }}"
+        install_operator_catalogsource_image_tag: "{{ aap_operator_catalog_snapshot_image_tag }}"
+
+    - name: Create AAP admin secret
+      kubernetes.core.k8s:
+        state: present
+        definition:
+          apiVersion: v1
+          kind: Secret
+          metadata:
+            name: aap-admin-password
+            namespace: "{{ aap_operator_project }}"
+          stringData:
+            password: "{{ aap_admin_password }}"
+
+    - name: Create AnsibleAutomationPlatform CR
+      kubernetes.core.k8s:
+        state: present
+        definition: "{{ lookup('template', 'aap_cr.j2') }}"
+
+    - name: Wait until the Automation Controller Manager operator is running
+      kubernetes.core.k8s_info:
+        api_version: v1
+        kind: Deployment
+        name: automation-controller-operator-controller-manager
+        namespace: "{{ aap_operator_project }}"
+      register: r_aap_controller_manager_operator
+      until:
+        - r_aap_controller_manager_operator.resources[0].status.readyReplicas is defined
+        - >-
+          r_aap_controller_manager_operator.resources[0].status.replicas ==
+          r_aap_controller_manager_operator.resources[0].status.readyReplicas
+      retries: 30
+      delay: 10
+
+    - name: Retrieve AAP route
+      kubernetes.core.k8s_info:
+        api_version: "route.openshift.io/v1"
+        kind: Route
+        name: aap
+        namespace: "{{ aap_operator_project }}"
+      register: r_aap_route
+      until: r_aap_route.resources[0].spec.host is defined
+      retries: 30
+      delay: 45
+
+    - name: Set AAP controller hostname fact
+      ansible.builtin.set_fact:
+        aap_controller_hostname: "{{ r_aap_route.resources[0].spec.host }}"
+
+    - name: Wait for AAP controller to be running
+      ansible.builtin.uri:
+        url: "https://{{ aap_controller_hostname }}/api/controller/v2/ping/"
+        status_code: 200
+        validate_certs: true
+      register: r_aap_ping
+      until: r_aap_ping.json.version is defined
+      retries: 60
+      delay: 45
+
+    - name: Pause to ensure AAP is fully up and running
+      ansible.builtin.pause:
+        prompt: "Waiting for AAP to stabilize"
+        minutes: "{{ aap_operator_extra_wait_minutes }}"
+
+    - name: Inject AAP Manifest
+      when: aap_operator_inject_manifest | bool
+      block:
+        - name: Fetch Automation Controller manifest file
+          ansible.builtin.get_url:
+            url: "{{ controller_manifest | regex_search('url:\\s+(.*)', '\\1') | join }}"
+            dest: /tmp/aap-manifest.zip
+            mode: "0644"
+
+        - name: Inject AAP Controller manifest
+          ansible.controller.license:
+            manifest: /tmp/aap-manifest.zip
+            controller_host: "{{ aap_controller_hostname }}"
+            controller_username: admin
+            controller_password: "{{ aap_admin_password }}"
+            validate_certs: true
+          register: r_aap_license
+          until: not r_aap_license.failed
+          retries: 30
+          delay: 30
+
+        - name: Remove AAP manifest
+          ansible.builtin.file:
+            path: /tmp/aap-manifest.zip
+            state: absent
+
+    - name: Display AAP credentials
+      ansible.builtin.debug:
+        msg:
+          - "AAP Version: {{ r_aap_ping.json.version }}"
+          - "Automation Controller URL: https://{{ aap_controller_hostname }}"
+          - "Automation Controller Admin Login: admin"
+          - "Automation Controller Admin Password: {{ aap_admin_password }}"
+
+- name: Software flight-check
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  become: false
+  tags:
+    - post_flight_check
+  tasks:
+    - name: Software checks
+      ansible.builtin.debug:
+        msg: "Software checks completed successfully"

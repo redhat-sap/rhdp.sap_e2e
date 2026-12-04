@@ -1,0 +1,39 @@
+---
+- name: Remove AAP from OpenShift
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  become: false
+  tasks:
+    - name: Remove AnsibleAutomationPlatform CR
+      kubernetes.core.k8s:
+        state: absent
+        api_version: aap.ansible.com/v1alpha1
+        kind: AnsibleAutomationPlatform
+        name: aap
+        namespace: "{{ aap_operator_project | d('aap') }}"
+      ignore_errors: true
+
+    - name: Wait for CR deletion to complete
+      ansible.builtin.pause:
+        seconds: 30
+
+    - name: Remove AAP operator subscription
+      kubernetes.core.k8s:
+        state: absent
+        api_version: operators.coreos.com/v1alpha1
+        kind: Subscription
+        name: "{{ aap_operator_name | d('ansible-automation-platform-operator') }}"
+        namespace: "{{ aap_operator_project | d('aap') }}"
+      ignore_errors: true
+
+    - name: Remove AAP namespace
+      kubernetes.core.k8s:
+        state: absent
+        api_version: v1
+        kind: Namespace
+        name: "{{ aap_operator_project | d('aap') }}"
+      ignore_errors: true
+
+- name: Import default destroy playbook
+  import_playbook: ../../cloud_providers/{{cloud_provider}}_destroy_env.yml

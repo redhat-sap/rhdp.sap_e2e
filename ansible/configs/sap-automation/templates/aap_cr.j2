@@ -1,0 +1,25 @@
+---
+apiVersion: aap.ansible.com/v1alpha1
+kind: AnsibleAutomationPlatform
+metadata:
+  name: aap
+  namespace: {{ aap_operator_project }}
+spec:
+  image_pull_policy: IfNotPresent
+  controller:
+    disabled: false
+  eda:
+    disabled: {{ aap_operator_disable_eda }}
+  hub:
+{% if not aap_operator_disable_hub %}
+    disabled: false
+    file_storage_size: 100Gi
+    file_storage_access_mode: ReadWriteOnce
+{% else %}
+    disabled: true
+{% endif %}
+  lightspeed:
+    disabled: {{ aap_operator_disable_lightspeed }}
+  no_log: true
+  redis_mode: standalone
+  route_tls_termination_mechanism: Edge

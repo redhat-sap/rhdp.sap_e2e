@@ -1,0 +1,67 @@
+output_dir: /tmp/output_dir
+
+## Common repositories
+repo_method: satellite
+set_repositories_rhel9_lock_release: '9.6'
+rhel_repos_zstream:
+   - "rhel-9-for-x86_64-baseos-rpms"
+   - "rhel-9-for-x86_64-appstream-rpms"
+rhel_repos_e4s:
+   - "rhel-9-for-x86_64-baseos-e4s-rpms"
+   - "rhel-9-for-x86_64-appstream-e4s-rpms"
+   - "rhel-9-for-x86_64-sap-solutions-e4s-rpms"
+   - "rhel-9-for-x86_64-sap-netweaver-e4s-rpms"
+
+rhel_lock_release_sap: 9.6
+
+## Networking
+subdomain_base_short: "{{ guid }}"
+subdomain_base_suffix: ".example.opentlc.com"
+subdomain_base: "{{ subdomain_base_short}}{{subdomain_base_suffix }}"
+
+### Common Host settings
+install_ipa_client: false
+install_student_user: false
+
+update_packages: false
+
+guid: defaultguid
+
+project_tag: "{{ env_type }}-{{ guid }}"
+
+deploy_local_ssh_config_location: "{{output_dir}}/"
+
+install_bastion: true
+install_common: true
+
+rh_internal: true
+
+env_authorized_key: "{{guid}}key"
+set_env_authorized_key: true
+
+common_extra_packages:
+  - at
+  - python3-pip
+  - langpacks-en
+  - glibc-langpack-en
+
+cf_template_description: "{{ env_type }}-{{ guid }} Ansible Agnostic Deployer "
+
+### AAP Operator Settings ###
+aap_operator_project: aap
+aap_operator_name: ansible-automation-platform-operator
+aap_operator_channel: "stable-2.5"
+aap_operator_csv_nameprefix: aap-operator
+aap_operator_catalog: redhat-operators
+aap_operator_use_catalog_snapshot: true
+aap_operator_catalogsource_name: "olm-snapshot-redhat-catalog"
+aap_operator_catalog_snapshot_image: "quay.io/gpte-devops-automation/olm_snapshot_redhat_catalog"
+aap_operator_catalog_snapshot_image_tag: "v4.16_2024_11_18"
+aap_operator_disable_hub: true
+aap_operator_disable_eda: false
+aap_operator_disable_lightspeed: true
+aap_operator_inject_manifest: false
+aap_operator_extra_wait_minutes: 10
+
+# Do not install OpenShift
+install_ocp4: false

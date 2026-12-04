@@ -1,0 +1,38 @@
+== Owner Information
+
+**Owner**: Markus Koch (mkoch@redhat.com)
+
+== Overview
+
+*SAP Automation* _config_ deploys an SAP end-to-end demo environment consisting of:
+
+* Ansible Automation Platform deployed via operator on the hosting OpenShift cluster
+* 5 OpenShift Virtualization VMs (2 HANA, 2 S/4HANA, 1 bastion/fileserver)
+* AAP pre-loaded with SAP job templates, workflows, and execution environments
+
+AAP manages the virtual machines and orchestrates the full SAP HANA + S/4HANA installation workflow.
+
+== Supported Cloud Providers
+
+* OpenShift CNV (OpenShift Virtualization)
+
+== Review the Env_Type variable file
+
+The link:./default_vars.yml[./default_vars.yml] file contains common variables.
+The link:./default_vars_openshift_cnv.yaml[./default_vars_openshift_cnv.yaml] file contains VM sizing and instance definitions.
+
+== Deploying the Config
+
+Deploy from the `ansible` directory:
+
+`ansible-playbook -e @configs/sap-automation/sample_vars.yml main.yml`
+
+Or using an external vars file:
+
+`ansible-playbook -e @my_secret_env_vars.yml main.yml`
+
+=== To Delete an environment
+----
+ansible-playbook -e @my_secret_env_vars.yml \
+  configs/sap-automation/destroy_env.yml
+----
